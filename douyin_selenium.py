@@ -130,18 +130,101 @@ def get_video_detail(driver, video_info):
         except:
             comment_count = "0"
         
-        # 判断是否有带货
+        # 判断是否有带货并提取商品信息
         is_product = False
         product_links = []
+        product_infos = []
         try:
-            # 检查是否有小黄车
-            if driver.find_elements(By.XPATH, "//div[contains(@class, 'SJiJg77_')]") or \
-               driver.find_elements(By.XPATH, "//span[contains(text(), '购物车')]") or \
-               driver.find_elements(By.XPATH, "//span[contains(text(), '小黄车')]"):
+            # 检查是否有小黄车/购物车按钮
+            cart_buttons = []
+            # 尝试多种定位方式（2026年最新抖音页面结构）
+            cart_selectors = [
+                "//div[contains(@class, 'SJiJg77_')]",
+                "//div[contains(@class, 'bottom-btn')]//*[contains(text(), '购物车')]",
+                "//div[contains(@class, 'product-entry')]",
+                "//div[contains(@class, 'goods-entry')]",
+                "//span[contains(text(), '购物车')]",
+                "//span[contains(text(), '小黄车')]",
+                "//span[contains(text(), '商品')]",
+                "//div[contains(@class, 'cart')]",
+                "//button[contains(@class, 'goods')]",
+                "//div[contains(@class, 'good-card')]",
+                "//div[contains(@class, 'promotion')]"
+            ]
+            
+            for selector in cart_selectors:
+                buttons = driver.find_elements(By.XPATH, selector)
+                if buttons:
+                    cart_buttons.extend(buttons)
+                    break
+            
+            if cart_buttons:
                 is_product = True
-                product_links.append(video_info["video_url"])
-        except:
-            pass
+                print(f"🛍️  检测到购物车，尝试提取商品信息...")
+                
+                # 点击购物车按钮
+                try:
+                    cart_buttons[0].click()
+                    time.sleep(3)
+                    
+                    # 等待商品弹窗加载
+                    WebDriverWait(driver, 10).until(
+                        EC.presence_of_element_located((By.XPATH, "//div[contains(@class, 'goods-list') or contains(@class, 'product-list')]"))
+                    )
+                    
+                    # 提取商品列表
+                    goods_items = driver.find_elements(By.XPATH, "//div[contains(@class, 'goods-item') or contains(@class, 'product-item')]")
+                    
+                    for item in goods_items[:3]:  # 最多提取3个商品
+                        try:
+                            # 提取商品名称
+                            name = item.find_element(By.XPATH, ".//div[contains(@class, 'title') or contains(@class, 'name')]").text.strip()
+                            
+                            # 提取商品价格
+                            price = item.find_element(By.XPATH, ".//span[contains(@class, 'price') or contains(@class, 'money')]").text.strip()
+                            
+                            # 点击商品进入详情页
+                            item.click()
+                            time.sleep(2)
+                            
+                            # 切换到新打开的商品标签页
+                            if len(driver.window_handles) > 1:
+                                driver.switch_to.window(driver.window_handles[1])
+                                
+                                # 从URL中提取商品ID
+                                current_url = driver.current_url
+                                product_id = ""
+                                if "id=" in current_url:
+                                    product_id = current_url.split("id=")[1].split("&")[0]
+                                elif "product_id=" in current_url:
+                                    product_id = current_url.split("product_id=")[1].split("&")[0]
+                                elif "item/" in current_url:
+                                    product_id = current_url.split("item/")[1].split("?")[0]
+                                
+                                product_info = {
+                                    "name": name,
+                                    "price": price,
+                                    "url": current_url,
+                                    "product_id": product_id
+                                }
+                                product_infos.append(product_info)
+                                product_links.append(f"{name} (ID: {product_id}) - {current_url}")
+                                
+                                print(f"✅ 提取到商品：{name} | ID: {product_id} | 价格：{price}")
+                                
+                                # 关闭商品标签页，回到视频页
+                                driver.close()
+                                driver.switch_to.window(driver.window_handles[0])
+                                time.sleep(1)
+                                
+                        except Exception as e:
+                            print(f"提取商品详情失败：{e}")
+                            continue
+                            
+                except Exception as e:
+                    print(f"点击购物车失败：{e}")
+        except Exception as e:
+            print(f"检测带货信息失败：{e}")
         
         # 提取发布时间（从页面JSON中提取）
         create_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -185,6 +268,8 @@ def get_video_detail(driver, video_info):
             "点赞数": like_count,
             "评论数": comment_count,
             "是否带货": "是" if is_product else "否",
+            "商品数量": len(product_infos),
+            "商品信息": json.dumps(product_infos, ensure_ascii=False) if product_infos else "",
             "商品链接": "\n".join(product_links) if product_links else "",
             "视频链接": video_info["video_url"]
         }

@@ -45,6 +45,24 @@ print(f"近一周发布视频总数：{len(recent_videos)} 个")
 product_videos = [v for v in recent_videos if v["is_product"]]
 print(f"其中带货视频：{len(product_videos)} 个")
 
+# 提取每个带货视频的商品ID和链接
+if product_videos:
+    print("\n🛍️  正在提取带货视频的商品信息...")
+    for video in product_videos:
+        products = monitor.get_product_info(video["aweme_id"])
+        if products:
+            video["products"] = products
+            video["product_count"] = len(products)
+            product_ids = [p["product_id"] for p in products]
+            video["product_ids"] = ",".join(product_ids)
+            video["product_urls"] = "\n".join([p["url"] for p in products])
+            print(f"✅ 视频【{video['title'][:30]}...】提取到 {len(products)} 个商品")
+        else:
+            video["products"] = []
+            video["product_count"] = 0
+            video["product_ids"] = ""
+            video["product_urls"] = ""
+
 # 导出Excel
 if recent_videos:
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -63,11 +81,20 @@ if recent_videos:
             "视频链接": video["video_url"]
         }
         
-        if video["product_names"]:
+        if video.get("products", []):
+            for i, product in enumerate(video["products"]):
+                item = base.copy()
+                item["商品名称"] = product["name"]
+                item["商品价格"] = product["price"]
+                item["商品ID"] = product["product_id"]
+                item["商品链接"] = product["url"]
+                export_data.append(item)
+        elif video["product_names"]:
             for i in range(len(video["product_names"])):
                 item = base.copy()
                 item["商品名称"] = video["product_names"][i] if i < len(video["product_names"]) else ""
                 item["商品价格"] = video["product_prices"][i] if i < len(video["product_prices"]) else ""
+                item["商品ID"] = ""
                 item["商品链接"] = video["product_links"][i] if i < len(video["product_links"]) else ""
                 export_data.append(item)
         else:
@@ -78,7 +105,7 @@ if recent_videos:
             export_data.append(item)
     
     df = pd.DataFrame(export_data)
-    columns = ["视频标题", "发布时间", "是否带货", "商品名称", "商品价格", "商品链接", "点赞数", "评论数", "分享数", "视频链接"]
+    columns = ["视频标题", "发布时间", "是否带货", "商品名称", "商品价格", "商品ID", "商品链接", "点赞数", "评论数", "分享数", "视频链接"]
     df = df[columns]
     df.to_excel(filename, index=False)
     print(f"📁 数据已导出到：{filename}")

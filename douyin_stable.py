@@ -69,6 +69,76 @@ class DouyinStableMonitor:
         with open(self.history_file, "w", encoding="utf-8") as f:
             json.dump(self.history, f, ensure_ascii=False, indent=2)
 
+    def get_product_info(self, aweme_id: str) -> List[Dict]:
+        """获取视频的商品信息"""
+        try:
+            print(f"🔍 正在获取视频 {aweme_id} 的商品信息...")
+            
+            # 构造请求参数
+            params = {
+                "aweme_id": aweme_id,
+                "aid": 6383,
+                "app_name": "aweme",
+            }
+            
+            # 生成签名
+            params_str = urllib.parse.urlencode(params)
+            x_bogus = self.signer.generate_x_bogus(params_str, self.user_agent)
+            params["X-Bogus"] = x_bogus
+            
+            url = "https://www.douyin.com/aweme/v1/web/aweme/detail/"
+            
+            response = self.session.get(url, params=params, timeout=15)
+            
+            if response.status_code == 200:
+                data = response.json()
+                if data.get("status_code") == 0:
+                    aweme_detail = data.get("aweme_detail", {})
+                    products = []
+                    
+                    # 提取商品信息
+                    if "promotions" in aweme_detail:
+                        for promo in aweme_detail["promotions"]:
+                            product_id = promo.get("product_id", "")
+                            if product_id:
+                                products.append({
+                                    "name": promo.get("title", ""),
+                                    "price": str(promo.get("price", "")),
+                                    "product_id": product_id,
+                                    "url": f"https://haohuo.jinritemai.com/views/product/item?id={product_id}"
+                                })
+                    
+                    if "cart" in aweme_detail:
+                        cart = aweme_detail["cart"]
+                        product_id = cart.get("product_id", "")
+                        if product_id:
+                            products.append({
+                                "name": cart.get("product", {}).get("name", ""),
+                                "price": str(cart.get("product", {}).get("price", "")),
+                                "product_id": product_id,
+                                "url": f"https://haohuo.jinritemai.com/views/product/item?id={product_id}"
+                            })
+                    
+                    if "goods_info" in aweme_detail:
+                        goods_info = aweme_detail["goods_info"]
+                        if "goods_list" in goods_info:
+                            for good in goods_info["goods_list"]:
+                                product_id = good.get("product_id", good.get("goods_id", ""))
+                                if product_id:
+                                    products.append({
+                                        "name": good.get("goods_name", ""),
+                                        "price": str(good.get("price", "")),
+                                        "product_id": product_id,
+                                        "url": good.get("promotion_url", f"https://haohuo.jinritemai.com/views/product/item?id={product_id}")
+                                    })
+                    
+                    return products
+                    
+        except Exception as e:
+            print(f"获取商品信息失败：{e}")
+        
+        return []
+
     def get_user_videos(self, sec_uid: str, max_count: int = 50) -> List[Dict]:
         """获取用户视频列表（稳定版）"""
         videos = []
