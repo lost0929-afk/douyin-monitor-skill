@@ -219,6 +219,58 @@ class DouyinDesktopCrawler:
             print(f"主页解析失败：{e}")
             return []
 
+    def get_video_product_info(self, aweme_id: str) -> List[Dict]:
+        """获取单个视频的商品信息"""
+        try:
+            # 调用商品API
+            params = {
+                "aweme_id": aweme_id,
+                "aid": 6383,
+                "source": 0
+            }
+            
+            url = "https://www.douyin.com/aweme/v1/web/goods/list/"
+            response = self.session.get(url, params=params, timeout=15)
+            
+            if response.status_code == 200:
+                data = response.json()
+                if data.get("status_code") == 0:
+                    goods_list = data.get("goods_list", [])
+                    products = []
+                    for good in goods_list:
+                        products.append({
+                            "name": good.get("goods_name", ""),
+                            "price": str(good.get("price", "")),
+                            "url": good.get("promotion_url", ""),
+                            "sales": good.get("sales_count", "")
+                        })
+                    return products
+            
+            # 备用方案：从视频页面提取
+            url = f"https://www.douyin.com/video/{aweme_id}"
+            response = self.session.get(url, timeout=15)
+            
+            # 提取商品链接
+            products = []
+            patterns = [
+                r'https?://haohuo\.jinritemai\.com/views/product/item\?id=\d+',
+                r'productId["\']\s*[:=]\s*["\']?(\d+)["\']?'
+            ]
+            
+            for pattern in patterns:
+                matches = re.findall(pattern, response.text)
+                for match in matches:
+                    if match.startswith("http"):
+                        products.append({"name": "商品", "price": "", "url": match})
+                    elif match.isdigit():
+                        products.append({"name": "商品", "price": "", "url": f"https://haohuo.jinritemai.com/views/product/item?id={match}"})
+            
+            return products
+            
+        except Exception as e:
+            print(f"获取商品信息失败：{e}")
+            return []
+
     def export_to_excel(self, videos: List[Dict], filename: str = None) -> str:
         """导出到Excel"""
         if not videos:
